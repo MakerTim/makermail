@@ -1,0 +1,40 @@
+services:
+  mailserver:
+    # Tip: pin op een major-versie (bv. :15) zodra alles werkt, zodat updates geen verrassingen geven.
+    image: ghcr.io/docker-mailserver/docker-mailserver:latest
+    container_name: mailserver
+    # FQDN van je mailserver: moet overeenkomen met je MX-record en PTR.
+    hostname: ${MAIL_HOSTNAME:?MAIL_HOSTNAME ontbreekt in .env}
+    env_file: .env
+    ports:
+      - "25:25"     # SMTP (ontvangen van andere servers)
+      - "465:465"   # SMTPS (verzenden vanuit je mailclient, implicit TLS)
+      - "587:587"   # Submission (verzenden vanuit je mailclient, STARTTLS)
+      - "993:993"   # IMAPS (mail lezen)
+    volumes:
+      - ./docker-data/dms/mail-data/:/var/mail/
+      - ./docker-data/dms/mail-state/:/var/mail-state/
+      - ./docker-data/dms/mail-logs/:/var/log/mail/
+      - ./docker-data/dms/config/:/tmp/docker-mailserver/
+      - ./docker-data/certbot/certs/:/etc/letsencrypt/:ro
+      - /etc/localtime:/etc/localtime:ro
+    cap_add:
+      - NET_ADMIN   # nodig voor Fail2Ban
+    restart: always
+    stop_grace_period: 1m
+    healthcheck:
+      test: "ss --listening --tcp | grep -P 'LISTEN.+:smtp' || exit 1"
+      timeout: 3s
+      retries: 0
+
+  # Let's Encrypt-certificaat via DNS-challenge (geen poorten nodig), interactief:
+  #   docker compose run --rm certbot
+  # Certbot vraagt je een TXT-record op _acme-challenge.<MAIL_HOSTNAME> te zetten.
+  # Handmatig = geen automatische verlenging; zie README stap 2.
+  certbot:
+    image: certbot/certbot:latest
+    profiles: ["certbot"]
+    volumes:
+      - ./docker-data/certbot/certs/:/etc/letsencrypt/
+      - ./docker-data/certbot/logs/:/var/log/letsencrypt/
+    command: certonly --manual --preferred-challenges dns --agree-tos --keep-until-expiring -m ${POSTMASTER_ADDRESS:?POSTMASTER_ADDRESS ontbreekt in .env} -d ${MAIL_HOSTNAME:?MAIL_HOSTNAME ontbreekt in .env}

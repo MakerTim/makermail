@@ -1,0 +1,11 @@
+# Lokale config met echte waarden; .env.example is het sjabloon
+/.env
+
+# Mailboxen, certificaten, DKIM-sleutels en accounts (met wachtwoord-hashes)
+/docker-data/
+
+# Lokale overrides voor Docker Compose
+/docker-compose.override.yml
+
+# IDE
+/.idea/
