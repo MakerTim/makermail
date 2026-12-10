@@ -52,8 +52,10 @@ Let's Encrypt controleert via een TXT-record dat `mail.makertim.nl` van ons is; 
 
 ### Eenmalig: API-toegang
 
-1. TransIP-controlepaneel → Account → API: zet de API **aan** en maak een **key pair** aan.
-   Vink "alleen whitelist-IP's" uit (of zet het IP van deze server op de whitelist en `TRANSIP_GLOBAL_KEY=false` in `.env`).
+1. TransIP-controlepaneel → Account → API: zet de API **aan**, zet het publieke IPv4-adres van deze server
+   (`curl -4 ifconfig.me`) op de **whitelist** en maak een **key pair** aan met "alleen whitelist-IP's" aangevinkt.
+   Zo is een uitgelekte key buiten deze server waardeloos (`TRANSIP_GLOBAL_KEY=false`, de standaard).
+   Verandert het IP van de server, werk dan de whitelist bij, anders mislukt het verlengen.
 2. Zet in `.env` je gebruikersnaam en de private key (TransIP toont die maar één keer):
    ```sh
    TRANSIP_LOGIN=<je TransIP-gebruikersnaam>

@@ -8,7 +8,7 @@ Gebruik (certbot zet CERTBOT_DOMAIN en CERTBOT_VALIDATION):
 Omgevingsvariabelen:
     TRANSIP_LOGIN                 gebruikersnaam van je TransIP-account (verplicht)
     TRANSIP_PRIVATE_KEY           de API-private-key (PEM, meerdere regels of met \\n) (verplicht)
-    TRANSIP_GLOBAL_KEY            true als de key niet beperkt is tot de IP-whitelist (standaard true)
+    TRANSIP_GLOBAL_KEY            true als de key niet beperkt is tot de IP-whitelist (standaard false)
     TRANSIP_PROPAGATION_SECONDS   wachttijd na het zetten van het record (standaard 120)
 
 Alleen standaardbibliotheek + `cryptography`; die zit al in het certbot/certbot-image.
@@ -85,7 +85,7 @@ def get_token():
         "read_only": False,
         "expiration_time": "30 minutes",
         "label": f"certbot-{int(time.time())}-{secrets.token_hex(4)}",
-        "global_key": env("TRANSIP_GLOBAL_KEY", "true").lower() in ("1", "true", "yes"),
+        "global_key": env("TRANSIP_GLOBAL_KEY", "false").lower() in ("1", "true", "yes"),
     }).encode()
     signature = base64.b64encode(key.sign(body, padding.PKCS1v15(), hashes.SHA512())).decode()
 
