@@ -23,7 +23,20 @@ Eén server (`mail.makertim.nl`) bedient meerdere maildomeinen:
 - scoutnl.nl
 - scouttewater.nl
 
-Een nieuw domein toevoegen = DNS-records hieronder voor dat domein + DKIM opnieuw genereren (stap 5) + accounts aanmaken.
+### Nieuw domein toevoegen
+
+1. Zet het domein in de lijst hierboven.
+2. DNS-records voor het domein aanmaken (stap 1, "per maildomein").
+3. Het verplichte postmaster-adres doorsturen naar een echte mailbox:
+   ```sh
+   docker exec mailserver setup alias add "postmaster@<domein>" tim@makertim.nl
+   ```
+4. DKIM-sleutel voor het nieuwe domein maken (stap 5) en het TXT-record zetten:
+   ```sh
+   docker exec mailserver setup config dkim domain <domein>
+   ```
+5. Accounts aanmaken: `docker exec -it mailserver setup email add <naam>@<domein>`.
+6. Zet het domein ook in de `for`-lus van stap 4, zodat die lijst klopt bij een herinstallatie.
 
 ## 1. DNS
 
@@ -44,6 +57,8 @@ Per maildomein (`<domein>` = elk domein uit de lijst hierboven):
 | TXT | `mail._domainkey.<domein>` | *(volgt uit stap 5, per domein een eigen sleutel)* |
 
 `v=spf1 mx -all` werkt voor elk domein, omdat `mx` verwijst naar de MX van dát domein, en die wijst naar deze server.
+Gebruik je een relay voor uitgaande mail (zie "Uitgaande mail via een relay"), voeg dan de SPF van de relay toe:
+`v=spf1 mx include:<spf-domein-van-relay> -all`. Welk `include:` erbij hoort staat in de documentatie van de relay-provider.
 
 ## 2. Certificaat (DNS-challenge via TransIP)
 
@@ -124,16 +139,48 @@ done
 
 ## 5. DKIM (per domein)
 
-Geef álle domeinen expliciet op, anders tekent Rspamd alleen voor het domein van de hostname:
+`setup config dkim domain` neemt **één** domein per keer (een komma-lijst wordt als één domeinnaam gezien).
+Maak daarom per domein een sleutel:
 
 ```sh
-docker exec -it mailserver setup config dkim domain 'makertim.nl,amstelscouting.nl,h5n.nl,paroba.nl,scoutinghedera.nl,scoutnl.nl,scouttewater.nl'
-ls docker-data/dms/config/rspamd/dkim/                     # één *.public.dns.txt per domein
+for d in makertim.nl amstelscouting.nl h5n.nl paroba.nl scoutinghedera.nl scoutnl.nl scouttewater.nl; do
+  docker exec mailserver setup config dkim domain "$d"
+done
+ls docker-data/dms/config/rspamd/dkim/                     # per domein: <domein>-mail.private, .public.txt, .public.dns.txt
 docker compose restart mailserver
 ```
 
-Zet de inhoud van elk `*.public.dns.txt`-bestand als TXT-record op `mail._domainkey.<domein>`.
-Bij een nieuw domein: commando opnieuw draaien met de volledige lijst.
+Zet de inhoud van elk `<domein>-mail.public.dns.txt` als TXT-record op `mail._domainkey.<domein>`.
+Bestaande sleutels worden niet overschreven (je krijgt dan "Not overwriting existing files"), dus de lus opnieuw draaien kan geen kwaad.
+
+## Uitgaande mail via een relay
+
+Kan of wil de server niet zelf afleveren (poort 25 dicht bij je provider, geen goede reputatie van het IP),
+laat dan alle uitgaande mail via een andere SMTP-server lopen. Zet in `.env`:
+
+```sh
+DEFAULT_RELAY_HOST=[smtp.provider.nl]:587
+RELAY_USER=gebruikersnaam
+RELAY_PASSWORD=wachtwoord
+```
+
+```sh
+docker compose up -d mailserver    # nieuwe .env-waarden worden alleen bij het (her)aanmaken van de container gelezen
+```
+
+- **Poort 587** (STARTTLS) werkt direct. TLS is verplicht; zonder TLS stuurt Postfix je wachtwoord niet.
+- **Poort 465** (implicit TLS) vraagt een extra regel in `docker-data/dms/config/postfix-main.cf`: `smtp_tls_wrappermode = yes`.
+- De relay moet toestaan dat je verstuurt **als al je domeinen**. Veel providers laten alleen het adres van het account
+  zelf toe; check dat, anders wordt mail van de andere domeinen geweigerd of herschreven.
+- DKIM blijft werken: Rspamd ondertekent vóór de mail naar de relay gaat.
+- Pas SPF aan voor elk domein (stap 1).
+
+Controleren:
+
+```sh
+docker exec mailserver postconf relayhost                      # moet de relay tonen
+docker compose logs -f mailserver | grep -i "relay="           # bij versturen: relay=smtp.provider.nl[...]:587, status=sent
+```
 
 ## 6. Mailclient
 
