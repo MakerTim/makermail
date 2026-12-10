@@ -182,6 +182,35 @@ docker exec mailserver postconf relayhost                      # moet de relay t
 docker compose logs -f mailserver | grep -i "relay="           # bij versturen: relay=smtp.provider.nl[...]:587, status=sent
 ```
 
+### Relay per domein
+
+Een domein kan een eigen relay krijgen. Domeinen die je hier niet opgeeft, gaan via `DEFAULT_RELAY_HOST`
+(of worden direct afgeleverd als die leeg is). `RELAY_USER`/`RELAY_PASSWORD` uit `.env` blijven gelden voor de standaard-relay.
+
+```sh
+# Relay per domein: <domein> <host> [<poort>]
+docker exec mailserver setup relay add-domain h5n.nl smtp.andereprovider.nl 587
+
+# Inloggegevens per domein; laat het wachtwoord weg, dan wordt erom gevraagd (en komt het niet in je shell-history)
+docker exec -it mailserver setup relay add-auth h5n.nl gebruikersnaam
+```
+
+Dit komt in `docker-data/dms/config/`:
+
+- `postfix-relaymap.cf`: welke relay per domein, bv. `@h5n.nl [smtp.andereprovider.nl]:587`
+- `postfix-sasl-password.cf`: welke inlog per domein, bv. `@h5n.nl gebruikersnaam:wachtwoord`
+
+docker-mailserver ziet wijzigingen in die bestanden zelf; herstarten is niet nodig.
+
+Let op:
+
+- Een domein **helemaal niet** via een relay sturen (`setup relay exclude-domain`, of `@domein` zonder host in
+  `postfix-relaymap.cf`) werkt alleen met `RELAY_HOST`, niet met `DEFAULT_RELAY_HOST`. Zodra er relay-inloggegevens zijn,
+  eist Postfix bovendien TLS voor alle uitgaande mail, dus zo'n mix werkt in de praktijk zelden.
+- Elk domein heeft in SPF de `include:` van **zijn eigen** relay nodig (stap 1). Laat die relay voor dat domein ook
+  DKIM-ondertekenen (extra DNS-record volgens de documentatie van de provider).
+- `postfix-sasl-password.cf` bevat wachtwoorden in platte tekst. Het staat niet in git (`docker-data/`), maar wel in je backups.
+
 ## 6. Mailclient
 
 - IMAP: `mail.makertim.nl`, poort 993, SSL/TLS
