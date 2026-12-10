@@ -45,32 +45,56 @@ Per maildomein (`<domein>` = elk domein uit de lijst hierboven):
 
 `v=spf1 mx -all` werkt voor elk domein, omdat `mx` verwijst naar de MX van dát domein, en die wijst naar deze server.
 
-## 2. Certificaat (DNS-challenge, handmatig)
+## 2. Certificaat (DNS-challenge via TransIP)
 
 Let's Encrypt controleert via een TXT-record dat `mail.makertim.nl` van ons is; er zijn geen poorten voor nodig.
+`certbot/transip-hook.py` zet en verwijdert dat record automatisch via de TransIP API.
+
+### Eenmalig: API-toegang
+
+1. TransIP-controlepaneel → Account → API: zet de API **aan** en maak een **key pair** aan.
+   Vink "alleen whitelist-IP's" uit (of zet het IP van deze server op de whitelist en `TRANSIP_GLOBAL_KEY=false` in `.env`).
+2. Zet in `.env` je gebruikersnaam en de private key (TransIP toont die maar één keer):
+   ```sh
+   TRANSIP_LOGIN=<je TransIP-gebruikersnaam>
+   TRANSIP_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----
+   ...
+   -----END PRIVATE KEY-----"
+   ```
+   Let op: `.env` gaat via `env_file` óók naar de mailserver-container, dus de key staat daar in de omgeving.
+   Houd `.env` op `chmod 600`.
+
+Test de hook los (zet en verwijdert een test-record):
 
 ```sh
-docker compose run --rm certbot
+docker compose run --rm -e CERTBOT_DOMAIN=mail.makertim.nl -e CERTBOT_VALIDATION=test \
+  -e TRANSIP_PROPAGATION_SECONDS=0 --entrypoint python3 certbot /hooks/transip-hook.py auth
+docker compose run --rm -e CERTBOT_DOMAIN=mail.makertim.nl -e CERTBOT_VALIDATION=test \
+  --entrypoint python3 certbot /hooks/transip-hook.py cleanup
 ```
 
-Certbot toont een waarde en wacht. Zet die als TXT-record:
+### Aanvragen en vernieuwen (automatisch)
 
-| Type | Naam | Waarde |
-|---|---|---|
-| TXT | `_acme-challenge.mail.makertim.nl` | *(de waarde die certbot toont)* |
+De `certbot`-service draait permanent (`restart: unless-stopped`). Bij het starten vraagt hij het certificaat aan,
+daarna kijkt hij elke 12 uur of het verlengd moet worden (90 dagen geldig, verlengen bij < 30 dagen over).
+Mislukt een poging, dan probeert hij het na een uur opnieuw. docker-mailserver ziet een nieuw certificaat zelf
+en herlaadt Postfix en Dovecot; herstarten is niet nodig.
 
-Controleer of het record zichtbaar is (`dig +short TXT _acme-challenge.mail.makertim.nl`) en druk dan pas op Enter.
-Het record mag daarna weg.
-
-### Vernieuwen (handwerk!)
-
-Een handmatig certificaat verlengt **niet** automatisch. Het is 90 dagen geldig; certbot verlengt pas als er minder
-dan 30 dagen over zijn. Zet daarom zelf een herinnering, bijvoorbeeld 60 dagen na uitgifte.
+Start certbot de eerste keer los, zodat het certificaat er is voordat de mailserver opstart:
 
 ```sh
-docker compose run --rm certbot certificates   # toont de vervaldatum
-docker compose run --rm certbot                # verlengen: zelfde stappen als hierboven, met een nieuwe TXT-waarde
-docker compose restart mailserver
+docker compose up -d certbot
+docker compose logs -f certbot     # wacht op "Successfully received certificate"
+```
+
+Certbot wacht na het zetten van het record `TRANSIP_PROPAGATION_SECONDS` (standaard 120 s) en ruimt het daarna op.
+Faalt de validatie omdat het record nog niet zichtbaar was, verhoog die waarde dan.
+
+Handig om te controleren:
+
+```sh
+docker compose run --rm certbot certificates          # vervaldatum
+docker compose run --rm certbot renew --dry-run       # hele verlengketen testen tegen de staging-omgeving
 ```
 
 Verloopt het certificaat, dan weigeren mailclients (IMAP/SMTP) de verbinding.
@@ -81,6 +105,8 @@ Verloopt het certificaat, dan weigeren mailclients (IMAP/SMTP) de verbinding.
 docker compose up -d
 docker compose logs -f mailserver
 ```
+
+Dit start ook `certbot` (als die nog niet draait).
 
 ## 4. Eerste account (binnen 2 minuten na de eerste start aanmaken)
 

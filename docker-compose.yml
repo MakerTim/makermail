@@ -27,14 +27,23 @@ services:
       timeout: 3s
       retries: 0
 
-  # Let's Encrypt-certificaat via DNS-challenge (geen poorten nodig), interactief:
-  #   docker compose run --rm certbot
-  # Certbot vraagt je een TXT-record op _acme-challenge.<MAIL_HOSTNAME> te zetten.
-  # Handmatig = geen automatische verlenging; zie README stap 2.
+  # Let's Encrypt-certificaat via DNS-challenge (geen poorten nodig). Het TXT-record wordt
+  # automatisch via de TransIP API gezet (certbot/transip-hook.py). certbot/run.sh vraagt het
+  # certificaat aan en kijkt elke 12 uur of het verlengd moet worden; docker-mailserver ziet een
+  # nieuw certificaat zelf en herlaadt Postfix/Dovecot. Zie README stap 2.
   certbot:
     image: certbot/certbot:latest
-    profiles: ["certbot"]
+    container_name: certbot
+    restart: unless-stopped
+    entrypoint: ["sh", "/hooks/run.sh"]
+    environment:
+      MAIL_HOSTNAME: ${MAIL_HOSTNAME:?MAIL_HOSTNAME ontbreekt in .env}
+      POSTMASTER_ADDRESS: ${POSTMASTER_ADDRESS:?POSTMASTER_ADDRESS ontbreekt in .env}
+      TRANSIP_LOGIN: ${TRANSIP_LOGIN:-}
+      TRANSIP_PRIVATE_KEY: ${TRANSIP_PRIVATE_KEY:-}
+      TRANSIP_GLOBAL_KEY: ${TRANSIP_GLOBAL_KEY:-true}
+      TRANSIP_PROPAGATION_SECONDS: ${TRANSIP_PROPAGATION_SECONDS:-120}
     volumes:
       - ./docker-data/certbot/certs/:/etc/letsencrypt/
       - ./docker-data/certbot/logs/:/var/log/letsencrypt/
-    command: certonly --manual --preferred-challenges dns --agree-tos --keep-until-expiring -m ${POSTMASTER_ADDRESS:?POSTMASTER_ADDRESS ontbreekt in .env} -d ${MAIL_HOSTNAME:?MAIL_HOSTNAME ontbreekt in .env}
+      - ./certbot/:/hooks/:ro
